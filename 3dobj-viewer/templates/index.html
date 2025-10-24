@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ app_name }} - v{{ version }}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>{{ app_name }}</h1>
+            <div class="version">v{{ version }}</div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- 3D Viewer Canvas -->
+            <div class="viewer-container">
+                <canvas id="viewer-canvas"></canvas>
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Loading 3D Model...</p>
+                </div>
+            </div>
+
+            <!-- Control Panel -->
+            <aside class="control-panel">
+                <div class="panel-section">
+                    <h3>View Controls</h3>
+                    <button id="reset-camera" class="btn btn-primary">Reset Camera</button>
+                    <button id="toggle-wireframe" class="btn">Toggle Wireframe</button>
+                    <button id="toggle-grid" class="btn">Toggle Grid</button>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Animation</h3>
+                    <button id="play-animation" class="btn btn-success">Play</button>
+                    <button id="pause-animation" class="btn">Pause</button>
+                    <div class="slider-container">
+                        <label for="animation-speed">Speed: <span id="speed-value">1.0x</span></label>
+                        <input type="range" id="animation-speed" min="0.1" max="3" step="0.1" value="1">
+                    </div>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Texture Swapping</h3>
+                    <div class="texture-list" id="texture-list">
+                        <p class="text-muted">Select a mesh to change its texture</p>
+                    </div>
+                    <div class="upload-section">
+                        <input type="file" id="texture-upload" accept="image/png,image/jpeg,image/jpg,image/webp" style="display: none;">
+                        <button id="upload-btn" class="btn btn-primary">Upload Texture</button>
+                    </div>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Model Upload</h3>
+                    <p class="text-muted" style="font-size: 0.75rem; margin-bottom: 0.5rem;">
+                        Upload a folder containing GLTF/GLB + assets, or select files individually.
+                    </p>
+                    <input type="file" id="model-upload" accept=".gltf,.glb,.bin,.png,.jpg,.jpeg,.webp" multiple style="display: none;">
+                    <input type="file" id="folder-upload" webkitdirectory directory style="display: none;">
+                    <button id="upload-folder-btn" class="btn btn-primary">Upload Folder</button>
+                    <button id="upload-model-btn" class="btn">Upload Files</button>
+                    <div id="upload-status" class="text-muted" style="margin-top: 0.5rem; font-size: 0.75rem;"></div>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Optimization</h3>
+                    <p class="text-muted" style="font-size: 0.75rem; margin-bottom: 0.75rem;">
+                        Reduce file size and improve performance
+                    </p>
+
+                    <div style="margin-bottom: 0.75rem;">
+                        <label style="font-size: 0.875rem; font-weight: 500; margin-bottom: 0.25rem; display: block;">Output Format:</label>
+                        <div style="display: flex; flex-direction: column; gap: 0.25rem;">
+                            <label style="font-size: 0.75rem; cursor: pointer;">
+                                <input type="radio" name="output-format" value="original" checked>
+                                Original format
+                            </label>
+                            <label style="font-size: 0.75rem; cursor: pointer;">
+                                <input type="radio" name="output-format" value="glb">
+                                GLB (single file)
+                            </label>
+                            <label style="font-size: 0.75rem; cursor: pointer;">
+                                <input type="radio" name="output-format" value="gltf">
+                                GLTF (separate files)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="checkbox-container" style="margin-bottom: 0.75rem; padding: 0.5rem; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 4px;">
+                        <label style="font-size: 0.75rem; cursor: pointer; display: flex; align-items: start; gap: 0.5rem;">
+                            <input type="checkbox" id="enable-lossy">
+                            <span style="line-height: 1.4;">
+                                <strong>Enable Lossy Compression</strong><br>
+                                <span style="color: #92400e;">⚠️ Reduces mesh geometry - smaller files with quality loss</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <button id="optimize-aggressive" class="btn btn-success" disabled>
+                        🚀 Aggressive (-90%)
+                    </button>
+                    <button id="optimize-balanced" class="btn btn-primary" disabled>
+                        ⚡ Balanced (-70%)
+                    </button>
+                    <button id="optimize-quality" class="btn" disabled>
+                        💎 Quality (-40%)
+                    </button>
+
+                    <div id="optimization-status" class="text-muted" style="margin-top: 0.5rem; font-size: 0.75rem;"></div>
+
+                    <div id="optimization-stats" style="margin-top: 0.75rem; display: none;">
+                        <div class="stats">
+                            <p><strong>Original:</strong></p>
+                            <p>Size: <span id="original-size">-</span></p>
+                            <p>Triangles: <span id="original-triangles">-</span></p>
+
+                            <p style="margin-top: 0.5rem;"><strong>Optimized:</strong></p>
+                            <p>Size: <span id="optimized-size">-</span></p>
+                            <p>Triangles: <span id="optimized-triangles">-</span></p>
+                            <p>Savings: <span id="savings-percent" style="color: #16a34a; font-weight: 600;">-</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Export</h3>
+                    <button id="download-optimized" class="btn btn-success" disabled>Download Optimized</button>
+                    <button id="screenshot" class="btn btn-primary">Take Screenshot</button>
+                    <button id="export-gltf" class="btn">Export Current</button>
+                    <div class="checkbox-container">
+                        <label>
+                            <input type="checkbox" id="transparent-bg">
+                            Transparent Background
+                        </label>
+                    </div>
+                </div>
+
+                <div class="panel-section">
+                    <h3>Stats</h3>
+                    <div class="stats" id="stats">
+                        <p>Vertices: <span id="vertex-count">-</span></p>
+                        <p>Triangles: <span id="triangle-count">-</span></p>
+                        <p>Materials: <span id="material-count">-</span></p>
+                        <p>FPS: <span id="fps-count">-</span></p>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Use mouse to rotate, scroll to zoom, right-click to pan</p>
+        </footer>
+    </div>
+
+    <!-- Three.js and Dependencies -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module" src="/static/js/viewer.js"></script>
+    <script src="/static/js/optimizer.js"></script>
+</body>
+</html>
