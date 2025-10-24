@@ -313,13 +313,11 @@ class OptimizationService:
                 compression_args = ["-cc", "-si", "0.3"]
                 logger.info("Using aggressive lossy compression (Draco + 70% mesh reduction)")
             else:
-                # Quality-focused: Preserve quality while compressing
-                # -cc: Draco mesh compression
-                # -sp: Permissive simplification (better quality than -si)
-                # -se 0.01: Low simplification error threshold
-                # -si 0.6: Simplify to 60% triangles (40% reduction)
-                compression_args = ["-cc", "-sp", "-se", "0.01", "-si", "0.6"]
-                logger.info("Using quality-focused aggressive compression (40% mesh reduction)")
+                # Lossless aggressive: Draco compression without simplification
+                # -cc: Draco compression (Scene Viewer compatible)
+                # No -si flag: No mesh simplification, preserves all geometry
+                compression_args = ["-cc"]
+                logger.info("Using lossless aggressive compression (Draco only, no simplification - Scene Viewer compatible)")
 
             # gltfpack always outputs GLB format
             # If GLTF output is requested, we need to unpack after compression
@@ -457,57 +455,62 @@ class OptimizationService:
                         return False
 
             else:
-                # Quality-focused balanced: Use gltf-transform for lossless compression
-                logger.info("Using quality-focused balanced compression (meshopt + texture resize)")
+                # Lossless balanced: Use gltfpack with Draco compression (Scene Viewer compatible)
+                # -cc: Draco compression (good balance of size/speed)
+                # No simplification: Preserves all geometry
+                logger.info("Using lossless balanced compression (Draco only, no simplification - Scene Viewer compatible)")
 
-                # Step 1: Optimize with meshopt
-                temp_ext = ".temp.glb" if output_format == "glb" else ".temp.gltf"
-                temp_file = output_path.with_suffix(temp_ext)
-
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "meshopt",
-                        str(input_path),
-                        str(temp_file),
-                        "--level",
-                        "medium",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                )
-
-                if result.returncode != 0:
-                    logger.error(f"meshopt error: {result.stderr.decode()}")
-                    return False
-
-                # Step 2: Resize textures to 1536px (maintain quality)
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "resize",
-                        str(temp_file),
-                        str(output_path),
-                        "--width",
-                        "1536",
-                        "--height",
-                        "1536",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                )
-
-                # Clean up temp file
-                if temp_file.exists():
-                    temp_file.unlink()
-
-                if result.returncode != 0:
-                    logger.error(f"resize error: {result.stderr.decode()}")
-                    return False
-
-                # Step 3: Restore original folder structure if GLTF output
                 if output_format == "gltf":
+                    # Step 1: gltfpack to temporary GLB
+                    temp_glb = output_path.with_suffix(".temp.glb")
+
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(temp_glb),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 2: Convert GLB to GLTF
+                    result = subprocess.run(
+                        ["gltf-transform", "copy", str(temp_glb), str(output_path)],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if temp_glb.exists():
+                        temp_glb.unlink()
+
+                    if result.returncode != 0:
+                        logger.error(f"copy error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 3: Restore original folder structure
                     self._restore_gltf_structure(input_path, output_path)
+                else:
+                    # GLB output - direct gltfpack
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(output_path),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
 
             logger.info(f"Balanced optimization completed ({output_format})")
             return True
@@ -589,29 +592,62 @@ class OptimizationService:
                         return False
 
             else:
-                # Pure lossless quality: Use gltf-transform optimize (no simplification)
-                logger.info("Using pure lossless quality compression (meshopt only)")
+                # Pure lossless quality: Use gltfpack with Draco compression (Scene Viewer compatible)
+                # -cc: Draco compression
+                # No simplification: Preserves all geometry perfectly
+                logger.info("Using pure lossless quality compression (Draco, no simplification - Scene Viewer compatible)")
 
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "optimize",
-                        str(input_path),
-                        str(output_path),
-                        "--compress",
-                        "meshopt",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                )
-
-                if result.returncode != 0:
-                    logger.error(f"optimize error: {result.stderr.decode()}")
-                    return False
-
-                # Step 2: Restore original folder structure if GLTF output
                 if output_format == "gltf":
+                    # Step 1: gltfpack to temporary GLB
+                    temp_glb = output_path.with_suffix(".temp.glb")
+
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(temp_glb),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 2: Convert GLB to GLTF
+                    result = subprocess.run(
+                        ["gltf-transform", "copy", str(temp_glb), str(output_path)],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if temp_glb.exists():
+                        temp_glb.unlink()
+
+                    if result.returncode != 0:
+                        logger.error(f"copy error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 3: Restore original folder structure
                     self._restore_gltf_structure(input_path, output_path)
+                else:
+                    # GLB output - direct gltfpack
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(output_path),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
 
             logger.info(f"Quality optimization completed ({output_format})")
             return True
@@ -645,9 +681,10 @@ class OptimizationService:
                 compression_args = ["-cc", "-si", "0.3"]
                 logger.info("Using aggressive lossy compression (Draco + 70% mesh reduction)")
             else:
-                # Quality-focused: Preserve quality while compressing
-                compression_args = ["-cc", "-sp", "-se", "0.01", "-si", "0.6"]
-                logger.info("Using quality-focused aggressive compression (40% mesh reduction)")
+                # Lossless aggressive: Draco compression without simplification
+                # -cc: Draco compression (Scene Viewer compatible)
+                compression_args = ["-cc"]
+                logger.info("Using lossless aggressive compression (Draco only, no simplification - Scene Viewer compatible)")
 
             # gltfpack always outputs GLB format
             # If GLTF output is requested, we need to unpack after compression
@@ -792,59 +829,65 @@ class OptimizationService:
                         return False
 
             else:
-                # Quality-focused balanced: Use gltf-transform for lossless compression
-                logger.info("Using quality-focused balanced compression (meshopt + texture resize)")
+                # Lossless balanced: Use gltfpack with Draco compression (Scene Viewer compatible)
+                # -cc: Draco compression (good balance of size/speed)
+                # No simplification: Preserves all geometry
+                logger.info("Using lossless balanced compression (Draco only, no simplification - Scene Viewer compatible)")
 
-                # Step 1: Optimize with meshopt
-                temp_ext = ".temp.glb" if output_format == "glb" else ".temp.gltf"
-                temp_file = output_path.with_suffix(temp_ext)
-
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "meshopt",
-                        str(input_path),
-                        str(temp_file),
-                        "--level",
-                        "medium",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                    cwd=str(working_dir),
-                )
-
-                if result.returncode != 0:
-                    logger.error(f"meshopt error: {result.stderr.decode()}")
-                    return False
-
-                # Step 2: Resize textures to 1536px (maintain quality)
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "resize",
-                        str(temp_file),
-                        str(output_path),
-                        "--width",
-                        "1536",
-                        "--height",
-                        "1536",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                    cwd=str(working_dir),
-                )
-
-                # Clean up temp file
-                if temp_file.exists():
-                    temp_file.unlink()
-
-                if result.returncode != 0:
-                    logger.error(f"resize error: {result.stderr.decode()}")
-                    return False
-
-                # Step 3: Restore original folder structure if GLTF output
                 if output_format == "gltf":
+                    # Step 1: gltfpack to temporary GLB
+                    temp_glb = output_path.with_suffix(".temp.glb")
+
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(temp_glb),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 2: Convert GLB to GLTF
+                    result = subprocess.run(
+                        ["gltf-transform", "copy", str(temp_glb), str(output_path)],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if temp_glb.exists():
+                        temp_glb.unlink()
+
+                    if result.returncode != 0:
+                        logger.error(f"copy error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 3: Restore original folder structure
                     self._restore_gltf_structure(input_path, output_path)
+                else:
+                    # GLB output - direct gltfpack
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(output_path),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
 
             logger.info(f"Balanced optimization completed ({output_format}, with working dir)")
             return True
@@ -930,30 +973,65 @@ class OptimizationService:
                         return False
 
             else:
-                # Pure lossless quality: Use gltf-transform optimize (no simplification)
-                logger.info("Using pure lossless quality compression (meshopt only)")
+                # Pure lossless quality: Use gltfpack with Draco compression (Scene Viewer compatible)
+                # -cc: Draco compression
+                # No simplification: Preserves all geometry perfectly
+                logger.info("Using pure lossless quality compression (Draco, no simplification - Scene Viewer compatible)")
 
-                result = subprocess.run(
-                    [
-                        "gltf-transform",
-                        "optimize",
-                        str(input_path),
-                        str(output_path),
-                        "--compress",
-                        "meshopt",
-                    ],
-                    capture_output=True,
-                    timeout=300,
-                    cwd=str(working_dir),
-                )
-
-                if result.returncode != 0:
-                    logger.error(f"optimize error: {result.stderr.decode()}")
-                    return False
-
-                # Step 2: Restore original folder structure if GLTF output
                 if output_format == "gltf":
+                    # Step 1: gltfpack to temporary GLB
+                    temp_glb = output_path.with_suffix(".temp.glb")
+
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(temp_glb),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 2: Convert GLB to GLTF
+                    result = subprocess.run(
+                        ["gltf-transform", "copy", str(temp_glb), str(output_path)],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if temp_glb.exists():
+                        temp_glb.unlink()
+
+                    if result.returncode != 0:
+                        logger.error(f"copy error: {result.stderr.decode()}")
+                        return False
+
+                    # Step 3: Restore original folder structure
                     self._restore_gltf_structure(input_path, output_path)
+                else:
+                    # GLB output - direct gltfpack
+                    result = subprocess.run(
+                        [
+                            "gltfpack",
+                            "-i", str(input_path),
+                            "-o", str(output_path),
+                            "-cc",
+                        ],
+                        capture_output=True,
+                        timeout=300,
+                        cwd=str(working_dir),
+                    )
+
+                    if result.returncode != 0:
+                        logger.error(f"gltfpack error: {result.stderr.decode()}")
+                        return False
 
             logger.info(f"Quality optimization completed ({output_format}, with working dir)")
             return True
